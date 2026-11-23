@@ -1,0 +1,23 @@
+"""All settings come from environment variables (.env), never from hardcoded secrets."""
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(PROJECT_ROOT / ".env")
+
+
+@dataclass(frozen=True)
+class Settings:
+    qdrant_url: str = os.getenv("QDRANT_URL", "http://localhost:6333")
+    collection: str = os.getenv("QDRANT_COLLECTION", "brand_docs")
+    embedding_model: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+    chunk_size: int = int(os.getenv("CHUNK_SIZE", "500"))
+    chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "100"))
+    docs_dir: Path = PROJECT_ROOT / "data" / "docs"
+    # Model files (~70 MB) are cached outside the OneDrive-synced project folder.
+    model_cache_dir: Path = Path(
+        os.getenv("FASTEMBED_CACHE_DIR", str(Path.home() / ".cache" / "fastembed"))
+    )

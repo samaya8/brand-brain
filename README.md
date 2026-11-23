@@ -1,0 +1,305 @@
+# Brand Brain
+
+Project II of my 23-day AI Engineer sprint: a **RAG system** that writes on-brand marketing
+copy from a company's own documents and shows which documents it used.
+
+> The brand in `data/docs/`, **Dune Brew** (a Dubai specialty coffee company), is
+> **fictional**. All products, prices, campaigns and results are invented for this project.
+
+## Status
+
+| Day | Task | Status |
+|-----|------|--------|
+| 7 | Store documents in a vector database | ✅ Done |
+| 8 | Build the RAG pipeline (search → prompt → generate, with sources) | ⏳ Next |
+| 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | — |
+| 10 | FastAPI + Streamlit page, finish Project II | — |
+| 11 | Tool-calling agent written by hand (uses Projects I and II) | — |
+
+---
+
+## 1. The problem Brand Brain solves
+
+A marketing team has brand rules, product facts and past campaign results spread over many
+documents. An LLM on its own knows none of this, so it invents prices, uses the wrong tone
+and can't say where a fact came from.
+
+Brand Brain fixes that with **Retrieval-Augmented Generation (RAG)**:
+
+1. **Retrieve:** find the few passages from the company's documents that matter for a request.
+2. **Augment:** put those passages into the LLM prompt.
+3. **Generate:** the LLM writes copy based on them and lists the documents it used.
+
+```
+Brand docs ─► Chunks + embeddings ─► Qdrant ─► Search ─► LLM ─► Copy with sources
+└──────────────── Day 7 (done) ────────────────┘       └──── Day 8 ────┘
+```
+
+Day 7 builds the **memory and search** half. No LLM is used yet.
+
+## 2. Day 7 task (from the sprint plan)
+
+**Store documents in a vector database**
+
+1. Run Qdrant in Docker (or use Chroma)
+2. Write or collect about 20 short docs: brand voice guide, product FAQs, old campaign briefs
+3. Split the docs into chunks and turn them into embeddings
+4. Save each chunk with labels: channel, product, date
+5. Write a script that searches by meaning
+
+**Done when:** a search returns the 5 best chunks with scores. ✅
+
+---
+
+## 3. Key concepts
+
+### Document ingestion
+Reading files from disk and pulling out their text plus information about them. Each document
+here is a Markdown file that starts with a **front matter** block holding its labels:
+
+```markdown
+---
+title: FAQ - Desert Cold Brew
+doc_type: product_faq
+channel: website
+product: desert-cold-brew
+date: 2025-03-01
+---
+# FAQ: Desert Cold Brew
+What is Desert Cold Brew? ...
+```
+
+### Chunking
+Splitting long text into smaller pieces called **chunks**. One vector for a whole document blurs
+many topics together. One vector per focused chunk gives sharper search results, and later
+only the relevant chunks go into the LLM prompt.
+
+- **Chunk size** is the maximum length of a piece. Here it's 500 characters.
+- **Overlap** is how much each piece repeats from the end of the previous one. Here it's 100
+  characters. A sentence cut at a boundary then still appears whole in one of the two chunks.
+
+A real example from this data: the sentence *"drink within 5 days after opening"* sits at the
+edge of chunk 1 of the cold brew FAQ. It's whole in chunk 1, and its end repeats at the
+start of chunk 2.
+
+### Embeddings
+An **embedding model** turns text into a list of numbers called a **vector**. Texts with similar
+meaning get vectors that point in similar directions, even with no shared words.
+
+- This project uses **384 numbers per text**, so the vectors have **384 dimensions**.
+- **Cosine similarity** measures how close two vectors point. Closer to 1 means more similar.
+- Questions and documents **must use the same model**, or their vectors live in different spaces
+  and can't be compared. BGE models also expect a short instruction in front of questions, so
+  the code uses `passage_embed` for documents and `query_embed` for questions.
+
+### Vector database (Qdrant)
+A database built to find the stored vectors closest to a question vector, fast.
+
+| Qdrant term | Meaning here |
+|---|---|
+| **Collection** | A named group of points with one vector size: `brand_docs` (384, cosine) |
+| **Point** | One stored record, one per chunk, with a fixed ID |
+| **Vector** | The chunk's 384 numbers |
+| **Payload** | JSON stored next to the vector: chunk text + labels |
+
+### Why metadata (labels) matters
+- `source` lets Day 8 answers **list which docs they used**.
+- `channel`, `product` and `date` let Day 9 **filter** searches (for example, only Instagram docs).
+- `chunk_index` / `chunk_count` show where a chunk sits inside its document.
+
+---
+
+## 4. What was built, step by step
+
+### Step 1: Qdrant in Docker
+`docker-compose.yml` runs `qdrant/qdrant:v1.20.2`. The tag is pinned to match `qdrant-client` 1.20.
+
+- Port **6333** serves the REST API and the web dashboard. Port **6334** serves gRPC.
+- Data lives in a **named Docker volume** (`qdrant_storage`), not in a project folder. That
+  keeps it safe from OneDrive syncing, which can corrupt database files, and it survives
+  removing the container.
+
+**Why Qdrant over Chroma:** it's the plan's first choice, the project flow names it, and later
+projects run it inside docker-compose next to other services.
+
+### Step 2: 20 brand documents (`data/docs/`)
+
+| Type | Count | Examples |
+|---|---|---|
+| `brand_voice` | 5 | core voice, Instagram, email, TikTok, words to use/avoid |
+| `product_faq` | 8 | Desert Cold Brew, Saffron Latte, Date Espresso, Brew Kit, delivery, sustainability, allergens, subscriptions |
+| `campaign_brief` | 7 | Ramadan 2025, summer cold brew, Saffron Latte launch, gifting, DSF, B2B LinkedIn, back to school |
+
+Channels used: `all`, `instagram`, `tiktok`, `email`, `website`, `linkedin`.
+
+### Step 3: Chunks and embeddings
+- `brand_brain/chunking.py` uses a sliding window of 500 characters with 100 characters of
+  overlap. It never cuts a word in half and always moves forward.
+- `brand_brain/embeddings.py` runs **`BAAI/bge-small-en-v1.5`** through **FastEmbed**. It runs
+  locally (ONNX, no PyTorch), so it's free and needs no API key. The model (~70 MB) downloads
+  once to `~/.cache/fastembed`.
+- The document **title is added to the text that gets embedded**, but not to the stored text. A
+  chunk from the middle of a document then still "knows" which product or campaign it's about.
+
+### Step 4: Store each chunk with labels
+`brand_brain/store.py` creates the collection and **upserts** one point per chunk:
+
+```python
+models.PointStruct(
+    id=point_id(c.source, c.chunk_index),   # uuid5 of "file#chunk": same chunk -> same ID
+    vector=v,                               # 384 floats
+    payload={"text": ..., "source": ..., "chunk_index": ..., "chunk_count": ...,
+             "title": ..., "doc_type": ..., "channel": ..., "product": ..., "date": ...},
+)
+```
+
+The IDs are **deterministic** (same file and chunk number give the same ID), so running ingest
+again replaces points instead of duplicating them.
+
+### Step 5: Search by meaning
+`search.py` embeds the question with `query_embed`. It then asks Qdrant for the closest
+vectors and prints rank, score, labels, source and a text preview.
+
+---
+
+## 5. Results (real runs)
+
+| Item | Value |
+|------|-------|
+| Documents | 20 |
+| Chunks = stored points | 41 |
+| Embedding model | `BAAI/bge-small-en-v1.5` (FastEmbed) |
+| Vector size / distance | 384 / cosine |
+| Vector database | Qdrant 1.20.2 (Docker), collection `brand_docs`, status green |
+| Tests | 21 passed |
+
+**Ingest output**
+```
+Documents loaded : 20
+Chunks created   : 41
+Vector dimension : 384
+Points in Qdrant : 41
+OK: every chunk is stored as one point.
+```
+
+**Search: "How long can I keep a can of cold brew after I open it?"**
+```
+#1  score=0.7526  FAQ - Desert Cold Brew                          (chunk 1/2)
+#2  score=0.7423  FAQ - Desert Cold Brew                          (chunk 2/2)
+#3  score=0.6679  Campaign Brief - Summer Survival Cold Brew 2025
+#4  score=0.6670  Campaign Brief - Summer Survival Cold Brew 2025
+#5  score=0.6572  FAQ - Delivery and Returns
+```
+
+**Meaning, not keywords: "a present for a colleague who wants to make coffee at home"**
+```
+#1  score=0.6747  Campaign Brief - Brew Kit Gifting Season 2024
+#2  score=0.6517  Campaign Brief - Brew Kit Gifting Season 2024
+#3  score=0.6417  FAQ - Dune Brew Kit
+```
+Neither "present" nor "colleague" appears in those docs. The model matched them on meaning
+(gift, colleagues).
+
+**An example stored point** (from `inspect_db.py`)
+```json
+{
+  "text": "your account page or by replying to any subscription email. There is no cancellation fee. ...",
+  "source": "13_faq_subscriptions.md",
+  "chunk_index": 1,
+  "chunk_count": 2,
+  "title": "FAQ - Coffee Subscriptions",
+  "doc_type": "product_faq",
+  "channel": "email",
+  "product": "all",
+  "date": "2025-04-01"
+}
+```
+
+**Persistence check:** `docker compose down` deleted the container, `docker compose up -d`
+started a new one, and the collection still held **41 points**.
+
+## 6. Tests (`python -m pytest -v` → 21 passed)
+
+`tests/test_loader_and_chunking.py` has 11 fast tests that need no Docker:
+- front matter parsing, and rejection of a bad file
+- all 20 docs load with every required label
+- chunks stay within the size limit, never split words, overlap each other and cover the whole text
+- bad chunk settings are rejected
+- every chunk inherits its document's labels
+
+`tests/test_vector_store.py` has 10 integration tests against real Qdrant and the real model:
+- They use a separate collection, `brand_docs_test`, which is deleted afterwards.
+- Every vector has 384 dimensions, for both documents and questions.
+- Stored point count equals chunk count.
+- A stored point has its vector and correct labels.
+- Re-running ingest doesn't create duplicates.
+- Search returns 5 results sorted by score.
+- Five questions must each return the correct document first.
+
+The integration tests are skipped automatically if Qdrant isn't running.
+
+---
+
+## 7. Project layout
+
+```
+brand-brain/
+├── brand_brain/
+│   ├── config.py       settings read from .env (no hardcoded secrets)
+│   ├── loader.py       read Markdown docs + front-matter labels, validate them
+│   ├── chunking.py     overlapping chunks that keep their document's labels
+│   ├── embeddings.py   FastEmbed wrapper: passage vs query embeddings
+│   ├── store.py        Qdrant: create collection, upsert, count, search
+│   └── pipeline.py     ingest() and search(), used by the scripts and tests
+├── data/docs/          the 20 brand documents
+├── tests/              unit + integration tests
+├── ingest.py           load -> chunk -> embed -> store
+├── search.py           semantic search, top-k chunks with scores
+├── inspect_db.py       show collection config and stored points
+├── docker-compose.yml  Qdrant with a persistent named volume
+├── requirements.txt    pinned dependencies
+├── .env.example        configuration template (copy to .env)
+└── pytest.ini
+```
+
+How the files connect: `ingest.py` and `search.py` call `pipeline.py`. `pipeline.py` uses
+`loader` → `chunking` → `embeddings` → `store`, and every module reads its settings from
+`config.py`.
+
+## 8. Configuration and security
+
+All settings come from `.env`. Day 7 needs **no API keys**.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QDRANT_URL` | `http://localhost:6333` | Qdrant address |
+| `QDRANT_COLLECTION` | `brand_docs` | Collection name |
+| `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model |
+| `CHUNK_SIZE` | `500` | Characters per chunk |
+| `CHUNK_OVERLAP` | `100` | Characters shared between neighbouring chunks |
+
+`.env`, `.venv/` and caches are listed in `.gitignore` and never committed.
+
+## 9. Run it (Windows PowerShell, inside `brand-brain`)
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+
+docker compose up -d                       # start Qdrant on http://localhost:6333
+python ingest.py                           # 20 docs -> 41 points
+python search.py "Is the saffron in the latte real?"
+python search.py "ramadan campaign ideas" --top-k 3
+python inspect_db.py --limit 2             # see stored vectors + labels
+python -m pytest -v                        # 21 tests
+```
+
+- **Dashboard:** browse the collection and points at <http://localhost:6333/dashboard>.
+- **Stop:** `docker compose down` keeps the data. `docker compose down -v` deletes it.
+
+## 10. Tech stack
+
+Python 3.12 · Qdrant 1.20.2 (Docker) · qdrant-client 1.20.0 · FastEmbed 0.9.1
+(`BAAI/bge-small-en-v1.5`) · python-dotenv · pytest
