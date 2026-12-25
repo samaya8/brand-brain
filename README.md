@@ -11,7 +11,7 @@ copy from a company's own documents and shows which documents it used.
 | Day | Task | Status |
 |-----|------|--------|
 | 7 | Store documents in a vector database | ✅ Done |
-| 8 | Build the RAG pipeline (search → prompt → generate, with sources) | 🔨 Built and tested, first live Gemini run pending |
+| 8 | Build the RAG pipeline (search → prompt → generate, with sources) | ✅ Done |
 | 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | ⏳ Next |
 | 10 | FastAPI + Streamlit page, finish Project II | — |
 | 11 | Tool-calling agent written by hand (uses Projects I and II) | — |
@@ -223,6 +223,8 @@ started a new one, and the collection still held **41 points**.
 
 **Task:** connect search, prompt and generation, and make each answer list the docs it used.
 
+**Done when:** answers show which docs they came from. ✅
+
 ```
 request ─► search (top 5 chunks) ─► group into numbered sources ─► prompt ─► Gemini (JSON)
                                                                                  │
@@ -267,11 +269,36 @@ person should still read the copy before it's published.
   growing waits. The project's own loop retries only invalid answers.
 - **No framework.** Each step is a plain function, so it can be tested and explained on its own.
 
-### What has been tested
-- The full command line ran against a real Qdrant 1.20.2 server (20 docs, 41 points), with local
-  stand-ins for the embedding model and the Gemini API. A 503 error was retried, an invented price
-  was rejected and rewritten, and the sources were listed.
-- **Not run yet:** a live request with the real embedding model and a real Gemini key.
+### Results (live runs)
+Four requests with the real embedding model, Qdrant 1.20.2 (20 docs, 41 points) and
+`gemini-3.8-flash`:
+
+| Request | Result | Docs used |
+|---|---|---|
+| Instagram caption for the Saffron Latte | Copy written | Instagram voice rules, Saffron Latte launch brief |
+| Website description of Desert Cold Brew with its price | Copy written, with the correct AED 14 and AED 150 | Words to use/avoid, Desert Cold Brew FAQ, summer brief |
+| TikTok caption for "our Ramadan offer" | No copy: that offer has ended | none |
+| Instagram caption for a Matcha Latte with its price | No copy: the product isn't in the docs | none |
+
+**Output of the first request**
+```
+That golden hour feeling.
+Our Saffron Latte is brewed with real saffron strands and aromatic cardamom. Tap to order. ✨☕
+#DuneBrew #DubaiCoffee #SaffronLatte
+
+Sources used:
+  [1] Instagram Voice Rules  (02_voice_instagram.md, score=0.7438)
+  [2] Campaign Brief - Saffron Latte Launch 2024  (16_brief_saffron_latte_launch_2024.md, score=0.7133)
+```
+
+- Every fact in the two pieces of copy was checked against the source docs. The caption also follows
+  the Instagram rules: short hook, product name in line two, approved emojis, required hashtags.
+- Gemini took 9 to 12 seconds per answer in the two requests that were timed.
+- **Known limit:** the Saffron Latte FAQ, which holds the price, wasn't among the 5 chunks found for
+  the first request. Day 9 measures how often search misses a document like this.
+
+Error handling was tested separately with a stand-in for the Gemini API: a 503 error was retried, and
+an invented price was rejected and rewritten.
 
 ---
 
@@ -371,6 +398,7 @@ python -m pytest -v                        # 40 tests
 # Day 8: see the prompt first (no key needed), then write the copy
 python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice" --show-prompt
 python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice"
+python generate.py "Write an Instagram caption for our new Matcha Latte with its price"   # not in the docs
 ```
 
 - **Dashboard:** browse the collection and points at <http://localhost:6333/dashboard>.
