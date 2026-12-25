@@ -5,6 +5,8 @@ from qdrant_client import QdrantClient, models
 
 from .chunking import Chunk
 
+TIMEOUT_S = 30     # the client's default of 5 s is too short when Docker's disk is busy
+
 
 def point_id(source: str, chunk_index: int) -> str:
     """Same file + chunk number -> same ID, so re-running ingest never duplicates."""
@@ -26,7 +28,7 @@ def label_filter(labels: dict[str, str] | None) -> models.Filter | None:
 
 class VectorStore:
     def __init__(self, url: str, collection: str):
-        self.client = QdrantClient(url=url)
+        self.client = QdrantClient(url=url, timeout=TIMEOUT_S)
         self.collection = collection
 
     def recreate_collection(self, dimension: int) -> None:
