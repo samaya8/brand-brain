@@ -1,0 +1,92 @@
+[
+  {
+    "question": "How many hashtags should an Instagram caption have?",
+    "source": "02_voice_instagram.md",
+    "evidence": "three to five hashtags",
+    "labels": {"channel": "instagram"}
+  },
+  {
+    "question": "When is the best time to send our email newsletter?",
+    "source": "03_voice_email.md",
+    "evidence": "Thursday at 7pm",
+    "labels": {"channel": "email"}
+  },
+  {
+    "question": "Can we say our coffee gives people energy?",
+    "source": "04_words_we_use_and_avoid.md",
+    "evidence": "boosts energy",
+    "labels": {"doc_type": "brand_voice"}
+  },
+  {
+    "question": "Are we allowed to record a TikTok in a shopping centre?",
+    "source": "05_voice_tiktok.md",
+    "evidence": "never film inside malls",
+    "labels": {"channel": "tiktok"}
+  },
+  {
+    "question": "How much caffeine is in one can of Desert Cold Brew?",
+    "source": "06_faq_desert_cold_brew.md",
+    "evidence": "150 mg of caffeine",
+    "labels": {"product": "desert-cold-brew"}
+  },
+  {
+    "question": "What price should I put in an Instagram caption for the Saffron Latte?",
+    "source": "07_faq_saffron_latte.md",
+    "evidence": "AED 24 at all three kiosks",
+    "labels": {"product": "saffron-latte"}
+  },
+  {
+    "question": "How long do Date Espresso Blend beans stay good after roasting?",
+    "source": "08_faq_date_espresso.md",
+    "evidence": "within 6 weeks of the roast date",
+    "labels": {"product": "date-espresso"}
+  },
+  {
+    "question": "Do I have to pay for shipping on a small order?",
+    "source": "10_faq_delivery_returns.md",
+    "evidence": "delivery costs AED 15",
+    "labels": {"doc_type": "product_faq"}
+  },
+  {
+    "question": "Is anything on the menu unsafe for someone with a nut allergy?",
+    "source": "12_faq_ingredients_allergens.md",
+    "evidence": "contain tree nuts",
+    "labels": {"doc_type": "product_faq"}
+  },
+  {
+    "question": "Can people stop their monthly coffee plan without paying a penalty?",
+    "source": "13_faq_subscriptions.md",
+    "evidence": "no cancellation fee",
+    "labels": {"doc_type": "product_faq"}
+  },
+  {
+    "question": "How many cups did we sell when the Saffron Latte was new?",
+    "source": "16_brief_saffron_latte_launch_2024.md",
+    "evidence": "6,200 cups sold",
+    "labels": {"product": "saffron-latte"}
+  },
+  {
+    "question": "Which message sold the most Brew Kits before the holidays?",
+    "source": "17_brief_brew_kit_gifting_2024.md",
+    "evidence": "45 percent of all kit sales",
+    "labels": {"product": "brew-kit"}
+  },
+  {
+    "question": "What could visitors win in our prize draw?",
+    "source": "18_brief_dsf_2025.md",
+    "evidence": "a year of free coffee as the grand prize",
+    "labels": {"doc_type": "campaign_brief"}
+  },
+  {
+    "question": "What did we offer companies to get them to order coffee for their staff?",
+    "source": "19_brief_b2b_office_2025.md",
+    "evidence": "first month free for teams",
+    "labels": {"doc_type": "campaign_brief"}
+  },
+  {
+    "question": "What discount brought back customers who had stopped buying?",
+    "source": "20_brief_back_to_school_2025.md",
+    "evidence": "AED 30 off the first order",
+    "labels": {"doc_type": "campaign_brief"}
+  }
+]

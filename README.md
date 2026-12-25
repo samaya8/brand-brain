@@ -12,8 +12,8 @@ copy from a company's own documents and shows which documents it used.
 |-----|------|--------|
 | 7 | Store documents in a vector database | ✅ Done |
 | 8 | Build the RAG pipeline (search → prompt → generate, with sources) | ✅ Done |
-| 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | ⏳ Next |
-| 10 | FastAPI + Streamlit page, finish Project II | — |
+| 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | ✅ Done |
+| 10 | FastAPI + Streamlit page, finish Project II | ⏳ Next |
 | 11 | Tool-calling agent written by hand (uses Projects I and II) | — |
 
 ---
@@ -302,7 +302,66 @@ an invented price was rejected and rewritten.
 
 ---
 
-## 7. Tests (`python -m pytest -v`, 40 tests)
+## 7. Day 9: measuring the search
+
+**Task:** 15 test questions with the correct doc for each, the hit rate, two chunk sizes and a
+label filter.
+
+**Done when:** the README shows the real hit rate before and after each change. ✅
+
+### Method
+- **Questions:** `data/eval_questions.json` holds 15 questions about 15 different docs. Each has one
+  correct doc and a phrase from it that answers the question. A test checks that the phrase appears
+  in no other doc. The questions were written before any search was run and not changed afterwards.
+- **Hit rate (hit@k):** the share of questions whose correct doc is among the top k chunks.
+- **Chunk sizes:** 500 characters (the baseline) and 250. The overlap stays at 20%.
+- **Label filter:** keeps chunks with the chosen label, plus chunks labelled `all`, because general
+  rules apply everywhere. Each question is filtered by its product if it names one, else by its
+  channel, else by document type.
+
+`evaluate.py` runs all four setups in temporary collections and deletes them afterwards.
+
+### Results (real run)
+
+| Setup | Chunks | hit@1 | hit@3 | hit@5 |
+|---|---|---|---|---|
+| **Baseline:** 500 characters, no filter | 41 | 14/15 (93%) | 14/15 (93%) | 15/15 (100%) |
+| 500 characters + label filter | 41 | 14/15 (93%) | 14/15 (93%) | 15/15 (100%) |
+| 250 characters, no filter | 80 | 14/15 (93%) | 14/15 (93%) | 15/15 (100%) |
+| 250 characters + label filter | 80 | 14/15 (93%) | 14/15 (93%) | 15/15 (100%) |
+
+**Neither change improved the hit rate.** The baseline already puts the correct doc first for 14 of
+the 15 questions, so there was almost nothing left to gain.
+
+- **The one weak question** is "What price should I put in an Instagram caption for the Saffron
+  Latte?". The FAQ with the price ranks 4th with 500 characters and 5th with 250, behind two
+  campaign briefs and the Instagram rules.
+- **The filter does work:** with 500 characters it changed the top 5 for 9 of the 15 questions and
+  removed 19 of 75 chunks. It doesn't help the weak question, because the chunks ranked above the FAQ
+  are labelled `saffron-latte` or `all` too.
+- **The choice of label matters:** in a separate check, filtering that question by
+  `doc_type=product_faq` moved the FAQ to 1st place. This isn't counted in the table, because the
+  label was picked after seeing the result.
+
+### Decision
+Keep **500 characters**. It has the same hit rate as 250 with half the chunks to store, and it ranks
+the weak question one place higher. The filter stays optional in `search.py`, and `generate.py`
+doesn't use it.
+
+### Limits
+- 15 questions over 20 short docs is a small, fairly easy test. One question is worth 7 points, so it
+  can't separate setups that are close.
+- Hit rate checks that the correct **doc** was found, not that the exact passage was.
+
+---
+
+## 8. Tests (`python -m pytest -v`, 79 tests)
+
+`tests/test_evaluation.py` has 38 fast tests for Day 9. They need no Docker and no API key:
+- there are 15 different questions, and only the correct doc holds each answer
+- each question's filter keeps the correct doc and at least one other
+- the rank and the hit rate are calculated correctly
+- the label filter also accepts docs labelled `all`
 
 `tests/test_rag.py` has 19 fast tests for Day 8. They need no Docker and no API key:
 - chunks from one file become one source, in reading order
@@ -319,7 +378,7 @@ an invented price was rejected and rewritten.
 - bad chunk settings are rejected
 - every chunk inherits its document's labels
 
-`tests/test_vector_store.py` has 10 integration tests against real Qdrant and the real model:
+`tests/test_vector_store.py` has 11 integration tests against real Qdrant and the real model:
 - They use a separate collection, `brand_docs_test`, which is deleted afterwards.
 - Every vector has 384 dimensions, for both documents and questions.
 - Stored point count equals chunk count.
@@ -327,12 +386,13 @@ an invented price was rejected and rewritten.
 - Re-running ingest doesn't create duplicates.
 - Search returns 5 results sorted by score.
 - Five questions must each return the correct document first.
+- The label filter removes chunks from other channels.
 
 The integration tests are skipped automatically if Qdrant isn't running.
 
 ---
 
-## 8. Project layout
+## 9. Project layout
 
 ```
 brand-brain/
@@ -345,12 +405,15 @@ brand-brain/
 │   ├── pipeline.py     ingest() and search(), used by the scripts and tests
 │   ├── prompt.py       chunks -> numbered sources -> LLM prompt
 │   ├── llm.py          Gemini call, answer checks and retries
-│   └── rag.py          generate(): search -> prompt -> copy with sources
+│   ├── rag.py          generate(): search -> prompt -> copy with sources
+│   └── evaluation.py   test questions, rank of the correct doc, hit rate
 ├── data/docs/          the 20 brand documents
+├── data/eval_questions.json   15 test questions with the correct doc
 ├── tests/              unit + integration tests
 ├── ingest.py           load -> chunk -> embed -> store
-├── search.py           semantic search, top-k chunks with scores
+├── search.py           semantic search, top-k chunks with scores, optional label filter
 ├── generate.py         write copy and list the docs it used
+├── evaluate.py         hit rate for two chunk sizes, with and without the filter
 ├── inspect_db.py       show collection config and stored points
 ├── docker-compose.yml  Qdrant with a persistent named volume
 ├── requirements.txt    pinned dependencies
@@ -363,7 +426,7 @@ How the files connect: `generate.py` calls `rag.py`, which uses `pipeline.search
 `loader` → `chunking` → `embeddings` → `store`, and every module reads its settings from
 `config.py`.
 
-## 9. Configuration and security
+## 10. Configuration and security
 
 All settings come from `.env`. Ingest and search need **no API key**. Only `generate.py` needs one.
 
@@ -380,7 +443,7 @@ All settings come from `.env`. Ingest and search need **no API key**. Only `gene
 
 `.env`, `.venv/` and caches are listed in `.gitignore` and never committed.
 
-## 10. Run it (Windows PowerShell, inside `brand-brain`)
+## 11. Run it (Windows PowerShell, inside `brand-brain`)
 
 ```powershell
 py -3.12 -m venv .venv
@@ -392,19 +455,23 @@ docker compose up -d                       # start Qdrant on http://localhost:63
 python ingest.py                           # 20 docs -> 41 points
 python search.py "Is the saffron in the latte real?"
 python search.py "ramadan campaign ideas" --top-k 3
+python search.py "how long should a caption be?" --channel instagram   # also --product, --doc-type
 python inspect_db.py --limit 2             # see stored vectors + labels
-python -m pytest -v                        # 40 tests
+python -m pytest -v                        # 79 tests
 
 # Day 8: see the prompt first (no key needed), then write the copy
 python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice" --show-prompt
 python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice"
 python generate.py "Write an Instagram caption for our new Matcha Latte with its price"   # not in the docs
+
+# Day 9: hit rate for two chunk sizes, with and without the label filter (no key needed)
+python evaluate.py
 ```
 
 - **Dashboard:** browse the collection and points at <http://localhost:6333/dashboard>.
 - **Stop:** `docker compose down` keeps the data. `docker compose down -v` deletes it.
 
-## 11. Tech stack
+## 12. Tech stack
 
 Python 3.12 · Qdrant 1.20.2 (Docker) · qdrant-client 1.20.0 · FastEmbed 0.9.1
 (`BAAI/bge-small-en-v1.5`) · Gemini (google-genai 3.12.0) · Pydantic · python-dotenv · pytest

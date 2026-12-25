@@ -21,6 +21,7 @@ class Settings:
     gemini_api_key: str = field(default=os.getenv("GEMINI_API_KEY", ""), repr=False)
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
     docs_dir: Path = PROJECT_ROOT / "data" / "docs"
+    questions_file: Path = PROJECT_ROOT / "data" / "eval_questions.json"
     # Model files (~70 MB) are cached outside the OneDrive-synced project folder.
     model_cache_dir: Path = Path(
         os.getenv("FASTEMBED_CACHE_DIR", str(Path.home() / ".cache" / "fastembed"))

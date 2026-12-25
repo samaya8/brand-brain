@@ -91,3 +91,11 @@ def test_search_returns_5_best_chunks_with_scores(ingested, embedder):
 def test_search_finds_the_right_doc_by_meaning(ingested, embedder, query, expected_source):
     hits = search(TEST, query, 5, embedder)
     assert hits[0].payload["source"] == expected_source
+
+
+def test_label_filter_removes_other_channels(ingested, embedder):
+    query = "How long should a video be?"
+    everything = {h.payload["channel"] for h in search(TEST, query, 41, embedder)}
+    filtered = {h.payload["channel"] for h in search(TEST, query, 41, embedder, {"channel": "tiktok"})}
+    assert {"instagram", "email", "website"} <= everything
+    assert filtered == {"tiktok", "all"}

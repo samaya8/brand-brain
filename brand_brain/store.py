@@ -11,6 +11,19 @@ def point_id(source: str, chunk_index: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"brand-brain/{source}#{chunk_index}"))
 
 
+def label_filter(labels: dict[str, str] | None) -> models.Filter | None:
+    """{"channel": "instagram"} -> keep chunks labelled "instagram" or "all".
+
+    "all" is kept because general docs (core voice, delivery) apply to every channel and product.
+    """
+    if not labels:
+        return None
+    return models.Filter(must=[
+        models.FieldCondition(key=key, match=models.MatchAny(any=[value, "all"]))
+        for key, value in labels.items()
+    ])
+
+
 class VectorStore:
     def __init__(self, url: str, collection: str):
         self.client = QdrantClient(url=url)
@@ -46,10 +59,12 @@ class VectorStore:
     def count(self) -> int:
         return self.client.count(self.collection, exact=True).count
 
-    def search(self, query_vector: list[float], top_k: int = 5) -> list[models.ScoredPoint]:
+    def search(self, query_vector: list[float], top_k: int = 5,
+               labels: dict[str, str] | None = None) -> list[models.ScoredPoint]:
         return self.client.query_points(
             collection_name=self.collection,
             query=query_vector,
+            query_filter=label_filter(labels),
             limit=top_k,
             with_payload=True,
         ).points

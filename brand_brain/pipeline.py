@@ -34,7 +34,8 @@ def ingest(settings: Settings, embedder: Embedder | None = None) -> IngestReport
     return IngestReport(len(docs), len(chunks), embedder.dimension, store.count())
 
 
-def search(settings: Settings, query: str, top_k: int = 5, embedder: Embedder | None = None):
+def search(settings: Settings, query: str, top_k: int = 5, embedder: Embedder | None = None,
+           labels: dict[str, str] | None = None):
     embedder = embedder or Embedder(settings.embedding_model, settings.model_cache_dir)
     store = VectorStore(settings.qdrant_url, settings.collection)
-    return store.search(embedder.embed_query(query), top_k)
+    return store.search(embedder.embed_query(query), top_k, labels)
