@@ -7,6 +7,7 @@ Port 8001, because Project I (Campaign Segmenter) already uses 8000.
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import RedirectResponse
 from google.genai.errors import APIError
 from pydantic import BaseModel, Field
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
@@ -55,6 +56,12 @@ app = FastAPI(title="Brand Brain", description="On-brand copy with its sources",
 
 def _sources(docs: list[SourceDoc]) -> list[Source]:
     return [Source(number=d.number, title=d.title, file=d.source, score=round(d.score, 4)) for d in docs]
+
+
+@app.get("/", include_in_schema=False)
+def home() -> RedirectResponse:
+    """Opening the API's address in a browser shows the interactive docs, not a 404."""
+    return RedirectResponse("/docs")
 
 
 @app.get("/health")

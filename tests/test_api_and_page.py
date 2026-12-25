@@ -83,6 +83,12 @@ def test_health_reports_whether_the_index_is_ready(client, monkeypatch, chunks, 
     assert client.get("/health").status_code == status
 
 
+def test_home_opens_the_interactive_docs(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.url.path == "/docs"
+
+
 # --- page ---
 
 def submit(monkeypatch, text, reply):

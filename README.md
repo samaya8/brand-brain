@@ -12,7 +12,7 @@ copy from a company's own documents and shows which documents it used.
 - **Shows its sources:** every piece of copy lists the documents it used.
 - **Doesn't guess:** if the documents don't cover a request, it says what is missing.
 - **Checks the answer:** copy with an invented `AED` price or an unknown source is rejected.
-- **Easy to use:** a web page, an API and command-line scripts, covered by 98 tests.
+- **Easy to use:** a web page, an API and command-line scripts, covered by 99 tests.
 
 To try it, see [Run it](#12-run-it-windows-powershell-inside-brand-brain).
 
@@ -381,6 +381,7 @@ Browser ─► app.py (Streamlit, port 8501) ─► api.py (FastAPI, port 8001) 
 | Endpoint | What it does |
 |---|---|
 | `POST /generate` | Takes `{"request": "...", "top_k": 5}`. Returns the copy, the docs it used and the docs it searched |
+| `GET /` | Opens the interactive docs (`/docs`) |
 | `GET /health` | Returns `ok` and the number of stored chunks, or 503 if the index isn't ready |
 
 Failures become clear errors: **422** for a bad request, **502** if Gemini fails, and **503** if Qdrant,
@@ -412,9 +413,9 @@ docs don't cover the request, it says what is missing and lists the docs it sear
 
 ---
 
-## 9. Tests (`python -m pytest -v`, 98 tests)
+## 9. Tests (`python -m pytest -v`, 99 tests)
 
-`tests/test_api_and_page.py` has 19 fast tests for Day 10. They need no Docker and no API key:
+`tests/test_api_and_page.py` has 20 fast tests for Day 10. They need no Docker and no API key:
 - the API returns the copy and the docs it used, and rejects bad requests before the pipeline runs
 - each kind of failure becomes a clear error with the right status code
 - the page shows the copy, what is missing, or the error, and never sends an empty request
@@ -524,7 +525,7 @@ python search.py "Is the saffron in the latte real?"
 python search.py "ramadan campaign ideas" --top-k 3
 python search.py "how long should a caption be?" --channel instagram   # also --product, --doc-type
 python inspect_db.py --limit 2             # see stored vectors + labels
-python -m pytest -v                        # 98 tests
+python -m pytest -v                        # 99 tests
 
 # Day 8: see the prompt first (no key needed), then write the copy
 python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice" --show-prompt
