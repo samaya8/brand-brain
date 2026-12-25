@@ -20,6 +20,7 @@ class Settings:
     # repr=False: printing Settings must never show the key.
     gemini_api_key: str = field(default=os.getenv("GEMINI_API_KEY", ""), repr=False)
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+    api_url: str = os.getenv("API_URL", "http://127.0.0.1:8001")      # where app.py finds api.py
     docs_dir: Path = PROJECT_ROOT / "data" / "docs"
     questions_file: Path = PROJECT_ROOT / "data" / "eval_questions.json"
     # Model files (~70 MB) are cached outside the OneDrive-synced project folder.

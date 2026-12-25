@@ -6,6 +6,16 @@ copy from a company's own documents and shows which documents it used.
 > The brand in `data/docs/`, **Dune Brew** (a Dubai specialty coffee company), is
 > **fictional**. All products, prices, campaigns and results are invented for this project.
 
+## At a glance
+
+- **Finds the right facts:** the correct document came first for 14 of 15 test questions.
+- **Shows its sources:** every piece of copy lists the documents it used.
+- **Doesn't guess:** if the documents don't cover a request, it says what is missing.
+- **Checks the answer:** copy with an invented `AED` price or an unknown source is rejected.
+- **Easy to use:** a web page, an API and command-line scripts, covered by 98 tests.
+
+To try it, see [Run it](#12-run-it-windows-powershell-inside-brand-brain).
+
 ## Status
 
 | Day | Task | Status |
@@ -13,8 +23,8 @@ copy from a company's own documents and shows which documents it used.
 | 7 | Store documents in a vector database | ✅ Done |
 | 8 | Build the RAG pipeline (search → prompt → generate, with sources) | ✅ Done |
 | 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | ✅ Done |
-| 10 | FastAPI + Streamlit page, finish Project II | ⏳ Next |
-| 11 | Tool-calling agent written by hand (uses Projects I and II) | — |
+| 10 | FastAPI + Streamlit page, finish Project II | ✅ Done |
+| 11 | Tool-calling agent written by hand (uses Projects I and II) | ⏳ Next |
 
 ---
 
@@ -355,7 +365,59 @@ doesn't use it.
 
 ---
 
-## 8. Tests (`python -m pytest -v`, 79 tests)
+## 8. Day 10: the API and the web page
+
+**Task:** put the pipeline behind a FastAPI service and add a small Streamlit page.
+
+**Done when:** the page works. ✅
+
+```
+Browser ─► app.py (Streamlit, port 8501) ─► api.py (FastAPI, port 8001) ─► rag.generate()
+                                                                            Qdrant + Gemini
+```
+
+### The API (`api.py`)
+
+| Endpoint | What it does |
+|---|---|
+| `POST /generate` | Takes `{"request": "...", "top_k": 5}`. Returns the copy, the docs it used and the docs it searched |
+| `GET /health` | Returns `ok` and the number of stored chunks, or 503 if the index isn't ready |
+
+Failures become clear errors: **422** for a bad request, **502** if Gemini fails, and **503** if Qdrant,
+the index or the API key is missing.
+
+### The page (`app.py`)
+One text box and one button. It shows the copy with a copy button and a table of the docs used. If the
+docs don't cover the request, it says what is missing and lists the docs it searched.
+
+### Design decisions
+- **The page only talks to the API.** All the logic stays in one place, so another client can use it too.
+- **The embedding model loads once,** when the API starts, not on every request.
+- **Only this computer can open them.** There is no login, so both listen on `127.0.0.1`. Add
+  authentication before putting this online.
+- **Port 8001,** because Project I's API uses 8000 and Day 11 needs both.
+
+### Results (live, in a real browser with real Gemini)
+
+| Test | What the page showed |
+|---|---|
+| Email about the Dune Brew Kit as a gift, with its price | The email with the correct AED 299, and 3 docs used |
+| TikTok caption for a Matcha Latte | "The brand docs don't have enough information", and why |
+| Any request while the API is off | "Can't reach the API", with the command to start it |
+
+- The email took about 30 seconds, nearly all of it waiting for Gemini.
+- **Known limit:** the facts in the email were right, but it missed two of the brand's email rules. It had
+  no subject line and didn't open with the customer's first name. The code checks prices and sources,
+  not style, so a person should still read the copy.
+
+---
+
+## 9. Tests (`python -m pytest -v`, 98 tests)
+
+`tests/test_api_and_page.py` has 19 fast tests for Day 10. They need no Docker and no API key:
+- the API returns the copy and the docs it used, and rejects bad requests before the pipeline runs
+- each kind of failure becomes a clear error with the right status code
+- the page shows the copy, what is missing, or the error, and never sends an empty request
 
 `tests/test_evaluation.py` has 38 fast tests for Day 9. They need no Docker and no API key:
 - there are 15 different questions, and only the correct doc holds each answer
@@ -392,7 +454,7 @@ The integration tests are skipped automatically if Qdrant isn't running.
 
 ---
 
-## 9. Project layout
+## 10. Project layout
 
 ```
 brand-brain/
@@ -414,6 +476,9 @@ brand-brain/
 ├── search.py           semantic search, top-k chunks with scores, optional label filter
 ├── generate.py         write copy and list the docs it used
 ├── evaluate.py         hit rate for two chunk sizes, with and without the filter
+├── api.py              FastAPI service: /generate and /health
+├── app.py              Streamlit page, talks only to the API
+├── .streamlit/         page settings (only this computer can open it)
 ├── inspect_db.py       show collection config and stored points
 ├── docker-compose.yml  Qdrant with a persistent named volume
 ├── requirements.txt    pinned dependencies
@@ -421,14 +486,15 @@ brand-brain/
 └── pytest.ini
 ```
 
-How the files connect: `generate.py` calls `rag.py`, which uses `pipeline.search` → `prompt` →
-`llm`. `ingest.py` and `search.py` call `pipeline.py`. `pipeline.py` uses
-`loader` → `chunking` → `embeddings` → `store`, and every module reads its settings from
-`config.py`.
+How the files connect: `app.py` calls `api.py` over HTTP. `api.py` and `generate.py` call `rag.py`,
+which uses `pipeline.search` → `prompt` → `llm`. `ingest.py` and `search.py` call `pipeline.py`.
+`pipeline.py` uses `loader` → `chunking` → `embeddings` → `store`, and every module reads its
+settings from `config.py`.
 
-## 10. Configuration and security
+## 11. Configuration and security
 
-All settings come from `.env`. Ingest and search need **no API key**. Only `generate.py` needs one.
+All settings come from `.env`. Ingest, search and evaluation need **no API key**. Only
+writing copy (`generate.py` and the API) needs one.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -438,12 +504,13 @@ All settings come from `.env`. Ingest and search need **no API key**. Only `gene
 | `CHUNK_SIZE` | `500` | Characters per chunk |
 | `CHUNK_OVERLAP` | `100` | Characters shared between neighbouring chunks |
 | `TOP_K` | `5` | Chunks retrieved for each request |
-| `GEMINI_API_KEY` | none | Gemini key, needed by `generate.py` |
+| `GEMINI_API_KEY` | none | Gemini key, needed to write copy |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Model that writes the copy |
+| `API_URL` | `http://127.0.0.1:8001` | Where the page finds the API |
 
 `.env`, `.venv/` and caches are listed in `.gitignore` and never committed.
 
-## 11. Run it (Windows PowerShell, inside `brand-brain`)
+## 12. Run it (Windows PowerShell, inside `brand-brain`)
 
 ```powershell
 py -3.12 -m venv .venv
@@ -457,7 +524,7 @@ python search.py "Is the saffron in the latte real?"
 python search.py "ramadan campaign ideas" --top-k 3
 python search.py "how long should a caption be?" --channel instagram   # also --product, --doc-type
 python inspect_db.py --limit 2             # see stored vectors + labels
-python -m pytest -v                        # 79 tests
+python -m pytest -v                        # 98 tests
 
 # Day 8: see the prompt first (no key needed), then write the copy
 python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice" --show-prompt
@@ -466,12 +533,17 @@ python generate.py "Write an Instagram caption for our new Matcha Latte with its
 
 # Day 9: hit rate for two chunk sizes, with and without the label filter (no key needed)
 python evaluate.py
+
+# Day 10: the API and the page, each in its own terminal
+uvicorn api:app --port 8001                # API, with interactive docs at http://127.0.0.1:8001/docs
+streamlit run app.py                       # page at http://127.0.0.1:8501
 ```
 
 - **Dashboard:** browse the collection and points at <http://localhost:6333/dashboard>.
 - **Stop:** `docker compose down` keeps the data. `docker compose down -v` deletes it.
 
-## 12. Tech stack
+## 13. Tech stack
 
 Python 3.12 · Qdrant 1.20.2 (Docker) · qdrant-client 1.20.0 · FastEmbed 0.9.1
-(`BAAI/bge-small-en-v1.5`) · Gemini (google-genai 3.12.0) · Pydantic · python-dotenv · pytest
+(`BAAI/bge-small-en-v1.5`) · Gemini (google-genai 3.12.0) · FastAPI · Streamlit · Pydantic ·
+python-dotenv · pytest
