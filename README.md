@@ -11,8 +11,8 @@ copy from a company's own documents and shows which documents it used.
 | Day | Task | Status |
 |-----|------|--------|
 | 7 | Store documents in a vector database | ✅ Done |
-| 8 | Build the RAG pipeline (search → prompt → generate, with sources) | ⏳ Next |
-| 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | — |
+| 8 | Build the RAG pipeline (search → prompt → generate, with sources) | 🔨 Built and tested, first live Gemini run pending |
+| 9 | Measure retrieval: 15 test questions, hit rate, two chunk sizes, label filter | ⏳ Next |
 | 10 | FastAPI + Streamlit page, finish Project II | — |
 | 11 | Tool-calling agent written by hand (uses Projects I and II) | — |
 
@@ -32,10 +32,11 @@ Brand Brain fixes that with **Retrieval-Augmented Generation (RAG)**:
 
 ```
 Brand docs ─► Chunks + embeddings ─► Qdrant ─► Search ─► LLM ─► Copy with sources
-└──────────────── Day 7 (done) ────────────────┘       └──── Day 8 ────┘
+└─────────────── Day 7 ───────────────┘   └────────── Day 8 ──────────┘
 ```
 
-Day 7 builds the **memory and search** half. No LLM is used yet.
+Day 7 builds the **memory and search** half. Day 8 adds the **writing** half: the prompt, the LLM
+and the list of sources.
 
 ## 2. Day 7 task (from the sprint plan)
 
@@ -103,13 +104,13 @@ A database built to find the stored vectors closest to a question vector, fast.
 | **Payload** | JSON stored next to the vector: chunk text + labels |
 
 ### Why metadata (labels) matters
-- `source` lets Day 8 answers **list which docs they used**.
+- `source` lets answers **list which docs they used** (Day 8).
 - `channel`, `product` and `date` let Day 9 **filter** searches (for example, only Instagram docs).
 - `chunk_index` / `chunk_count` show where a chunk sits inside its document.
 
 ---
 
-## 4. What was built, step by step
+## 4. Day 7: what was built, step by step
 
 ### Step 1: Qdrant in Docker
 `docker-compose.yml` runs `qdrant/qdrant:v1.20.2`. The tag is pinned to match `qdrant-client` 1.20.
@@ -162,7 +163,7 @@ vectors and prints rank, score, labels, source and a text preview.
 
 ---
 
-## 5. Results (real runs)
+## 5. Day 7 results (real runs)
 
 | Item | Value |
 |------|-------|
@@ -171,7 +172,7 @@ vectors and prints rank, score, labels, source and a text preview.
 | Embedding model | `BAAI/bge-small-en-v1.5` (FastEmbed) |
 | Vector size / distance | 384 / cosine |
 | Vector database | Qdrant 1.20.2 (Docker), collection `brand_docs`, status green |
-| Tests | 21 passed |
+| Tests on Day 7 | 21 passed |
 
 **Ingest output**
 ```
@@ -218,7 +219,71 @@ Neither "present" nor "colleague" appears in those docs. The model matched them 
 **Persistence check:** `docker compose down` deleted the container, `docker compose up -d`
 started a new one, and the collection still held **41 points**.
 
-## 6. Tests (`python -m pytest -v` → 21 passed)
+## 6. Day 8: the RAG pipeline
+
+**Task:** connect search, prompt and generation, and make each answer list the docs it used.
+
+```
+request ─► search (top 5 chunks) ─► group into numbered sources ─► prompt ─► Gemini (JSON)
+                                                                                 │
+        copy + sources used ◄── look up file names ◄── check the answer ◄────────┘
+                                                              │ invalid: say why, ask again
+                                                              └─► (3 tries at most)
+```
+
+### Step 1: Search
+`brand_brain/rag.py` reuses the Day 7 `search()` and takes the 5 closest chunks (`TOP_K`).
+
+### Step 2: Build the prompt
+`brand_brain/prompt.py` merges chunks from the same file into one **numbered source**, in reading
+order, so the LLM cites documents and not fragments. The system instruction tells the model to use
+only facts from the sources, follow the voice rules it finds there, and not repeat expired offers.
+
+### Step 3: Generate and check
+`brand_brain/llm.py` calls Gemini, the same provider as Project I. The model must return JSON:
+
+```json
+{"text": "the copy", "sources_used": [1, 3], "missing_info": ""}
+```
+
+The code doesn't trust that reply. An answer is rejected, and the model is told why, if:
+
+| Check | What it prevents |
+|---|---|
+| It isn't the expected JSON | A crash further on |
+| It cites no source | Copy that can't be traced |
+| It cites a number that doesn't exist | Invented sources |
+| It has an `AED` price that isn't in the prompt | Invented prices |
+
+These checks catch invented prices and sources. They don't prove every other claim is true, so a
+person should still read the copy before it's published.
+
+### Design decisions
+- **The LLM returns source numbers, not file names.** The code looks the names up in its own data,
+  so a file name can't be invented.
+- **"Not enough information" is a valid answer.** If the docs don't cover a request, the model
+  leaves the copy empty and says what's missing.
+- **Two kinds of retry.** The Gemini SDK retries timeouts, rate limits and server errors with
+  growing waits. The project's own loop retries only invalid answers.
+- **No framework.** Each step is a plain function, so it can be tested and explained on its own.
+
+### What has been tested
+- The full command line ran against a real Qdrant 1.20.2 server (20 docs, 41 points), with local
+  stand-ins for the embedding model and the Gemini API. A 503 error was retried, an invented price
+  was rejected and rewritten, and the sources were listed.
+- **Not run yet:** a live request with the real embedding model and a real Gemini key.
+
+---
+
+## 7. Tests (`python -m pytest -v`, 40 tests)
+
+`tests/test_rag.py` has 19 fast tests for Day 8. They need no Docker and no API key:
+- chunks from one file become one source, in reading order
+- each kind of bad answer is rejected, and the retry tells the model why
+- it stops after 3 invalid answers
+- the answer lists only the docs it used
+- missing information, an empty request and an empty database are handled clearly
+- a missing API key gives a clear error, and the key never appears when settings are printed
 
 `tests/test_loader_and_chunking.py` has 11 fast tests that need no Docker:
 - front matter parsing, and rejection of a bad file
@@ -240,7 +305,7 @@ The integration tests are skipped automatically if Qdrant isn't running.
 
 ---
 
-## 7. Project layout
+## 8. Project layout
 
 ```
 brand-brain/
@@ -250,11 +315,15 @@ brand-brain/
 │   ├── chunking.py     overlapping chunks that keep their document's labels
 │   ├── embeddings.py   FastEmbed wrapper: passage vs query embeddings
 │   ├── store.py        Qdrant: create collection, upsert, count, search
-│   └── pipeline.py     ingest() and search(), used by the scripts and tests
+│   ├── pipeline.py     ingest() and search(), used by the scripts and tests
+│   ├── prompt.py       chunks -> numbered sources -> LLM prompt
+│   ├── llm.py          Gemini call, answer checks and retries
+│   └── rag.py          generate(): search -> prompt -> copy with sources
 ├── data/docs/          the 20 brand documents
 ├── tests/              unit + integration tests
 ├── ingest.py           load -> chunk -> embed -> store
 ├── search.py           semantic search, top-k chunks with scores
+├── generate.py         write copy and list the docs it used
 ├── inspect_db.py       show collection config and stored points
 ├── docker-compose.yml  Qdrant with a persistent named volume
 ├── requirements.txt    pinned dependencies
@@ -262,13 +331,14 @@ brand-brain/
 └── pytest.ini
 ```
 
-How the files connect: `ingest.py` and `search.py` call `pipeline.py`. `pipeline.py` uses
+How the files connect: `generate.py` calls `rag.py`, which uses `pipeline.search` → `prompt` →
+`llm`. `ingest.py` and `search.py` call `pipeline.py`. `pipeline.py` uses
 `loader` → `chunking` → `embeddings` → `store`, and every module reads its settings from
 `config.py`.
 
-## 8. Configuration and security
+## 9. Configuration and security
 
-All settings come from `.env`. Day 7 needs **no API keys**.
+All settings come from `.env`. Ingest and search need **no API key**. Only `generate.py` needs one.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -277,29 +347,36 @@ All settings come from `.env`. Day 7 needs **no API keys**.
 | `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Local embedding model |
 | `CHUNK_SIZE` | `500` | Characters per chunk |
 | `CHUNK_OVERLAP` | `100` | Characters shared between neighbouring chunks |
+| `TOP_K` | `5` | Chunks retrieved for each request |
+| `GEMINI_API_KEY` | none | Gemini key, needed by `generate.py` |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Model that writes the copy |
 
 `.env`, `.venv/` and caches are listed in `.gitignore` and never committed.
 
-## 9. Run it (Windows PowerShell, inside `brand-brain`)
+## 10. Run it (Windows PowerShell, inside `brand-brain`)
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env
+Copy-Item .env.example .env               # then add your GEMINI_API_KEY
 
 docker compose up -d                       # start Qdrant on http://localhost:6333
 python ingest.py                           # 20 docs -> 41 points
 python search.py "Is the saffron in the latte real?"
 python search.py "ramadan campaign ideas" --top-k 3
 python inspect_db.py --limit 2             # see stored vectors + labels
-python -m pytest -v                        # 21 tests
+python -m pytest -v                        # 40 tests
+
+# Day 8: see the prompt first (no key needed), then write the copy
+python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice" --show-prompt
+python generate.py "Write an Instagram caption for the Saffron Latte in our brand voice"
 ```
 
 - **Dashboard:** browse the collection and points at <http://localhost:6333/dashboard>.
 - **Stop:** `docker compose down` keeps the data. `docker compose down -v` deletes it.
 
-## 10. Tech stack
+## 11. Tech stack
 
 Python 3.12 · Qdrant 1.20.2 (Docker) · qdrant-client 1.20.0 · FastEmbed 0.9.1
-(`BAAI/bge-small-en-v1.5`) · python-dotenv · pytest
+(`BAAI/bge-small-en-v1.5`) · Gemini (google-genai 3.12.0) · Pydantic · python-dotenv · pytest

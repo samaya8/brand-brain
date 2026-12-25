@@ -1,6 +1,6 @@
 """All settings come from environment variables (.env), never from hardcoded secrets."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -16,6 +16,10 @@ class Settings:
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
     chunk_size: int = int(os.getenv("CHUNK_SIZE", "500"))
     chunk_overlap: int = int(os.getenv("CHUNK_OVERLAP", "100"))
+    top_k: int = int(os.getenv("TOP_K", "5"))
+    # repr=False: printing Settings must never show the key.
+    gemini_api_key: str = field(default=os.getenv("GEMINI_API_KEY", ""), repr=False)
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
     docs_dir: Path = PROJECT_ROOT / "data" / "docs"
     # Model files (~70 MB) are cached outside the OneDrive-synced project folder.
     model_cache_dir: Path = Path(
